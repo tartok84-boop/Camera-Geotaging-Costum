@@ -51,6 +51,18 @@ textarea{min-height:64px;resize:vertical}
 .pr{white-space:pre-wrap;font-size:13px;background:#000a;color:#fff;border-radius:8px;padding:8px;margin-top:8px}
 #hasil,#hasilC{margin:0 auto;max-width:100%;max-height:calc(100vh - 250px);width:auto;height:auto;border-radius:10px;background:#000}
 .h{display:none}
+#pick{flex-direction:column;overflow:hidden;z-index:30;background:#000}
+#mapv{position:relative;flex:1;min-height:0;background:#cfd8dc;touch-action:none;overflow:hidden}
+#tiles{position:absolute;inset:0}
+#pkpin{position:absolute;left:50%;top:50%;width:36px;height:46px;margin:-46px 0 0 -18px;pointer-events:none}
+#pkq{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:6px}
+#pkq input{flex:1;min-width:0;background:#fff;color:#111;border:0;box-shadow:0 1px 4px #0006}
+#pkq button,#pkz button{border:0;border-radius:10px;background:#fff;color:#111;font-size:20px;min-width:42px;height:42px;box-shadow:0 1px 4px #0006;padding:0 8px}
+#pkz{position:absolute;right:8px;bottom:26px;display:flex;flex-direction:column;gap:8px}
+#pkat{position:absolute;left:6px;bottom:4px;font-size:11px;background:#fffc;color:#333;padding:1px 6px;border-radius:6px}
+#pkbar{background:var(--cd);color:var(--tx);padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--bd)}
+#pkc{font-weight:700;font-size:14px}
+#pka{font-size:13px;color:var(--mu);min-height:36px;margin:2px 0 8px}
 #toast{position:fixed;left:12px;right:12px;bottom:130px;background:#222;color:#fff;border-radius:10px;padding:10px 12px;text-align:center;display:none;z-index:40}
 #err{position:fixed;top:0;left:0;right:0;z-index:99;background:#b00020;color:#fff;font-size:12px;padding:6px 10px;white-space:pre-wrap;display:none}
 </style>
@@ -108,6 +120,8 @@ textarea{min-height:64px;resize:vertical}
     <div class="c">
       <b>Data custom</b>
       <div class="i">Dipakai di mode Custom dan untuk foto dari galeri.</div>
+      <button class="bt" id="btnPeta" style="margin:6px 0 2px">🗺️ Pilih titik di peta</button>
+      <div class="i" style="margin-top:4px">Koordinat, alamat, dan ketinggian terisi otomatis dari titik yang dipilih.</div>
       <label>Koordinat</label>
       <input type="text" id="koor" placeholder="-7.812345, 110.912345">
       <label>Alamat / keterangan lokasi</label>
@@ -134,6 +148,21 @@ textarea{min-height:64px;resize:vertical}
       <div class="k"><input type="checkbox" id="saveOrig" checked><span>Simpan juga foto asli tanpa watermark (nama berakhiran _asli)</span></div>
       <div class="k"><input type="checkbox" id="sysCam"><span>Pakai kamera bawaan HP (resolusi penuh, tanpa preview langsung)</span></div>
     </div>
+  </div>
+</div>
+
+<div class="sheet" id="pick">
+  <div class="hd"><button id="pickBack" aria-label="Kembali">←</button>Pilih titik di peta<button id="pkStyle" style="margin-left:auto;font-size:15px" aria-label="Jenis peta">🛰️</button></div>
+  <div id="mapv">
+    <div id="tiles"></div>
+    <div id="pkpin"><svg viewBox="0 0 36 46"><path d="M18 45C18 45 3 27 3 17a15 15 0 0 1 30 0c0 10-15 28-15 28z" fill="#e53935" stroke="#fff" stroke-width="2"/><circle cx="18" cy="17" r="6" fill="#fff"/></svg></div>
+    <div id="pkq"><input type="text" id="pq" placeholder="Cari tempat atau alamat…"><button id="pqb" aria-label="Cari">🔍</button></div>
+    <div id="pkz"><button id="pkp" aria-label="Perbesar">+</button><button id="pkm" aria-label="Perkecil">−</button></div>
+    <div id="pkat"></div>
+  </div>
+  <div id="pkbar">
+    <div id="pkc"></div><div id="pka"></div>
+    <div class="r"><button class="bt s" id="pkgps">📍 Lokasi saya</button><button class="bt" id="pkok">✓ Pilih titik ini</button></div>
   </div>
 </div>
 
@@ -193,12 +222,15 @@ function getPos(){return new Promise(res=>{
  if(!navigator.geolocation)return res(lastPos);
  navigator.geolocation.getCurrentPosition(p=>{lastPos={latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,altitude:p.coords.altitude};res(lastPos)},
   ()=>res(lastPos),{enableHighAccuracy:true,maximumAge:10000,timeout:12000})})}
+async function revGeo(lat,lon){
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),7000);
+ try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=id&lat='+lat+'&lon='+lon,{signal:ac.signal});
+  const j=await r.json();return j.display_name||''}
+ catch(e){return ''}finally{clearTimeout(t)}}
 async function addrFor(c){
  if(lastAddr&&dist(c,lastAddr.c)<30)return lastAddr.t;
- const ac=new AbortController(),t=setTimeout(()=>ac.abort(),7000);
- try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=id&lat='+c.latitude+'&lon='+c.longitude,{signal:ac.signal});
-  const j=await r.json(),a=j.display_name||'';if(a)lastAddr={c:{latitude:c.latitude,longitude:c.longitude},t:a};return a}
- catch(e){return ''}finally{clearTimeout(t)}}
+ const a=await revGeo(c.latitude,c.longitude);
+ if(a)lastAddr={c:{latitude:c.latitude,longitude:c.longitude},t:a};return a}
 let elevC={k:'',v:null};
 async function elevFor(ll){
  const k=ll.lat.toFixed(4)+','+ll.lon.toFixed(4);if(elevC.k===k)return elevC.v;
@@ -345,7 +377,7 @@ async function drawOverlay(){
  }catch(e){}finally{ovBusy=false}
 }
 setInterval(()=>{if(camOn&&!sheet)drawOverlay()},1000);
-window.addEventListener('resize',()=>{layoutFrame();dirty()});
+window.addEventListener('resize',()=>{layoutFrame();dirty();if(sheet==='pick')pkRender()});
 let rT;function onRot(){clearTimeout(rT);rT=setTimeout(()=>{rotTry=0;if(sheet){needRestart=true;return}if(camOn){stopCam();startCam()}else dirty()},350)}
 window.addEventListener('orientationchange',onRot);
 try{if(screen.orientation&&screen.orientation.addEventListener)screen.orientation.addEventListener('change',onRot)}catch(e){}
@@ -355,7 +387,7 @@ function layoutFrame(){const v=$('view'),W=v.clientWidth,H=v.clientHeight;if(!W|
  const r=H>=W?3/4:4/3;let w=W,h=W/r;if(h>H){h=H;w=H*r}
  const f=$('frame');f.style.width=Math.round(w)+'px';f.style.height=Math.round(h)+'px'}
 async function startCam(){
- if(stream||starting||sheet==='set'||busy)return;starting=true;
+ if(stream||starting||sheet==='set'||sheet==='pick'||busy)return;starting=true;
  try{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('tidak didukung');
   layoutFrame();const pt=$('view').clientHeight>=$('view').clientWidth;
@@ -368,7 +400,7 @@ async function startCam(){
  finally{starting=false}
 }
 function stopCam(){camOn=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('vid').srcObject=null;syncSensors()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();else if(sheet!=='set')startCam()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam();else if(sheet!=='set'&&sheet!=='pick')startCam()});
 
 /* ---------- hasil & simpan ---------- */
 const b64=blob=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(blob)});
@@ -490,18 +522,20 @@ async function handle(files,asMode){
 ['fCam','fGal'].forEach(id=>$(id).onchange=e=>{const f=[...e.target.files];e.target.value='';handle(f,id==='fGal'?'galeri':null).then(()=>{})});
 
 /* ---------- layar & tombol ---------- */
+let stack=[],skipPop=false;
 function openSheet(n){
- sheet=n;$(n).style.display='block';try{history.pushState({s:n},'')}catch(e){}
+ if(sheet)stack.push(sheet);
+ sheet=n;$(n).style.display=n==='pick'?'flex':'block';try{history.pushState({s:n},'')}catch(e){}
  if(n==='set')stopCam();
 }
 function closeSheet(fromPop){
- if(!sheet)return;const n=sheet;$(n).style.display='none';sheet='';
- if(!fromPop){try{history.back()}catch(e){}}
+ if(!sheet)return;const n=sheet;$(n).style.display='none';sheet=stack.pop()||'';
+ if(!fromPop){skipPop=true;try{history.back()}catch(e){skipPop=false}}
  if(n==='set'){save();dirty()}
  if(needRestart){needRestart=false;stopCam()}
  startCam();
 }
-window.addEventListener('popstate',()=>{if(sheet)closeSheet(true)});
+window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return}if(sheet)closeSheet(true)});
 $('btnSet').onclick=()=>{preview();openSheet('set')};
 $('setBack').onclick=()=>closeSheet();
 $('resBack').onclick=()=>closeSheet();
@@ -535,6 +569,71 @@ async function isiDariGps(){
 }
 $('btnGps').onclick=cekGps;$('btnIsi').onclick=isiDariGps;
 $('btnArah').onclick=async()=>{toast('Arahkan HP ke objek…');const h=await readHeading(600);if(h==null)toast('Kompas tidak tersedia, isi arah manual');else{$('arah').value=fArah(h);save();preview()}};
+
+
+/* ---------- pilih titik di peta ---------- */
+const pk={lat:-7.8167,lon:110.9167,z:13,style:'osm',el:{},moved:false,ptr:new Map(),pinch:null};
+let pkT,pkAddr='',pkKey='',pkRaf=0;
+function ll2p(lat,lon,z){const n=256*Math.pow(2,z),sn=Math.sin(lat*Math.PI/180);return {x:(lon+180)/360*n,y:(0.5-Math.log((1+sn)/(1-sn))/(4*Math.PI))*n}}
+function p2ll(x,y,z){const n=256*Math.pow(2,z);return {lat:Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI,lon:x/n*360-180}}
+function pkRender(){
+ const v=$('mapv'),W=v.clientWidth,H=v.clientHeight;if(!W||!H)return;
+ const c=ll2p(pk.lat,pk.lon,pk.z),x0=c.x-W/2,y0=c.y-H/2,n=Math.pow(2,pk.z),need={};
+ for(let tx=Math.floor(x0/256);tx<=Math.floor((x0+W)/256);tx++)for(let ty=Math.floor(y0/256);ty<=Math.floor((y0+H)/256);ty++){
+  if(ty<0||ty>=n)continue;const key=pk.z+'/'+tx+'/'+ty+'/'+pk.style;need[key]=1;let im=pk.el[key];
+  if(!im){im=document.createElement('img');im.draggable=false;im.style.cssText='position:absolute;left:0;top:0;width:256px;height:256px;user-select:none;pointer-events:none';
+   im.src=TILE[pk.style](pk.z,((tx%n)+n)%n,ty);$('tiles').appendChild(im);pk.el[key]=im}
+  im.style.transform='translate('+Math.round(tx*256-x0)+'px,'+Math.round(ty*256-y0)+'px)';
+ }
+ for(const k in pk.el)if(!need[k]){pk.el[k].remove();delete pk.el[k]}
+ $('pkc').textContent=pk.lat.toFixed(6)+', '+pk.lon.toFixed(6);$('pkat').textContent=ATTR[pk.style];
+}
+const pkDraw=()=>{if(pkRaf)return;pkRaf=requestAnimationFrame(()=>{pkRaf=0;pkRender()})};
+function pkSchedule(){
+ clearTimeout(pkT);$('pka').textContent='Mencari alamat…';
+ pkT=setTimeout(async()=>{const lat=pk.lat,lon=pk.lon,a=await revGeo(lat,lon);
+  if(lat===pk.lat&&lon===pk.lon){pkAddr=a;pkKey=lat+','+lon;$('pka').textContent=a||'(alamat tidak tersedia, periksa internet)'}},600);
+}
+function pkZoom(z){pk.z=Math.max(3,Math.min(19,z));pkRender()}
+const mv=$('mapv');
+mv.addEventListener('pointerdown',e=>{if(e.target.closest('#pkq,#pkz'))return;try{mv.setPointerCapture(e.pointerId)}catch(_){}
+ pk.ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pk.ptr.size===2){const a=[...pk.ptr.values()];pk.pinch={d0:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1,z0:pk.z}}});
+mv.addEventListener('pointermove',e=>{const p=pk.ptr.get(e.pointerId);if(!p)return;
+ const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;pk.moved=true;
+ if(pk.ptr.size>=2&&pk.pinch){const a=[...pk.ptr.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1,z=Math.max(3,Math.min(19,Math.round(pk.pinch.z0+Math.log2(d/pk.pinch.d0))));if(z!==pk.z){pk.z=z;pkDraw()}return}
+ const c=ll2p(pk.lat,pk.lon,pk.z),q=p2ll(c.x-dx,c.y-dy,pk.z);pk.lat=Math.max(-85,Math.min(85,q.lat));pk.lon=q.lon;pkDraw();
+});
+const pkUp=e=>{if(!pk.ptr.has(e.pointerId))return;pk.ptr.delete(e.pointerId);if(pk.ptr.size<2)pk.pinch=null;if(pk.ptr.size===0){pkRender();pkSchedule()}};
+mv.addEventListener('pointerup',pkUp);mv.addEventListener('pointercancel',pkUp);
+$('pkp').onclick=()=>pkZoom(pk.z+1);$('pkm').onclick=()=>pkZoom(pk.z-1);
+$('pkStyle').onclick=()=>{pk.style=pk.style==='osm'?'sat':'osm';$('pkStyle').textContent=pk.style==='osm'?'🛰️':'🗺️';for(const k in pk.el)pk.el[k].remove();pk.el={};pkRender()};
+$('pkgps').onclick=async()=>{toast('Mencari lokasi…');const c=await getPos();if(!c){toast('GPS tidak tersedia. Izinkan lokasi.');return}pk.lat=c.latitude;pk.lon=c.longitude;pk.z=17;pk.moved=true;pkRender();pkSchedule()};
+async function pkSearch(){
+ const q=$('pq').value.trim();if(!q)return;toast('Mencari…');
+ try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=id&q='+encodeURIComponent(q));const j=await r.json();
+  if(!j.length){toast('Lokasi tidak ditemukan');return}pk.lat=parseFloat(j[0].lat);pk.lon=parseFloat(j[0].lon);pk.z=16;pk.moved=true;pkRender();pkSchedule()}
+ catch(e){toast('Pencarian butuh internet')}
+}
+$('pqb').onclick=pkSearch;$('pq').addEventListener('keydown',e=>{if(e.key==='Enter')pkSearch()});
+function openPicker(){
+ const ll=parseLL($('koor').value);pk.moved=false;
+ if(ll){pk.lat=ll.lat;pk.lon=ll.lon;pk.z=17}else if(lastPos){pk.lat=lastPos.latitude;pk.lon=lastPos.longitude;pk.z=17}
+ pk.style=$('mapStyle').value==='sat'?'sat':'osm';$('pkStyle').textContent=pk.style==='osm'?'🛰️':'🗺️';
+ for(const k in pk.el)pk.el[k].remove();pk.el={};
+ openSheet('pick');requestAnimationFrame(()=>{pkRender();pkSchedule()});
+ if(!ll&&!lastPos)getPos().then(c=>{if(c&&!pk.moved){pk.lat=c.latitude;pk.lon=c.longitude;pk.z=17;pkRender();pkSchedule()}});
+}
+$('btnPeta').onclick=openPicker;$('pickBack').onclick=()=>closeSheet();
+$('pkok').onclick=async()=>{
+ const b=$('pkok');b.disabled=true;b.textContent='Mengambil alamat…';
+ const lat=pk.lat,lon=pk.lon;$('koor').value=lat.toFixed(6)+', '+lon.toFixed(6);
+ const a=pkKey===lat+','+lon?pkAddr:await revGeo(lat,lon);
+ if(a)$('alamat').value=a;else toast('Alamat butuh internet; isi manual.');
+ elevFor({lat,lon}).then(e=>{if(e!=null){$('ket').value=Math.round(e);save();preview()}});
+ save();preview();b.disabled=false;b.textContent='✓ Pilih titik ini';
+ closeSheet();
+ if(mode==='normal'){setMode('kamera');toast('✓ Titik dipilih. Mode diganti ke Custom.')}else toast('✓ Titik dipilih');
+};
 
 /* ---------- mode ---------- */
 const INFO={normal:'Mode Normal: koordinat GPS, alamat, ketinggian, arah, dan waktu asli saat foto. Butuh GPS aktif; peta dan alamat butuh internet.',
